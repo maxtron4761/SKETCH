@@ -1,171 +1,197 @@
-let cart = JSON.parse(localStorage.getItem("cart")) || [];
+/**
+ * Sketch Cafe - Checkout Controller
+ * Direct Order Placement Flow
+ * Flow: Authenticate -> Review Basket -> Enter Customer Details -> Place Order -> Confirmed
+ */
 
-const checkoutItems = document.getElementById("checkoutItems");
-const checkoutCount = document.getElementById("checkoutCount");
-const subtotalElement = document.getElementById("checkoutSubtotal");
-const gstElement = document.getElementById("checkoutGST");
-const totalElement = document.getElementById("checkoutTotal");
-const placeOrderBtn = document.getElementById("placeOrderBtn");
+document.addEventListener('DOMContentLoaded', async () => {
+  const form = document.querySelector('.checkout__grid');
+  if (!form) return;
 
-function displayCheckout() {
+  // 1. STRICT AUTHENTICATION CHECK
+  if (!SketchAPI.isAuthenticated()) {
+    sessionStorage.setItem('sketch_redirect_after_login', 'checkout.html');
+    SketchUI.showToast('Please sign in or register to complete your order.', 'info');
+    setTimeout(() => {
+      window.location.href = 'login.html?redirect=checkout.html';
+    }, 700);
+    return;
+  }
 
-    checkoutItems.innerHTML = "";
+  const firstNameInput = document.getElementById('fn');
+  const lastNameInput = document.getElementById('ln');
+  const emailInput = document.getElementById('ce');
+  const phoneInput = document.getElementById('ph');
+  const orderList = document.querySelector('.order__list');
+  const countBadge = document.querySelector('.order__head .count');
+  const submitBtn = document.querySelector('.btn-cta');
 
-    if (cart.length === 0) {
-        alert("Your cart is empty! Please add items first.");
-        window.location.href = "menu.html";
-        return;
+  // Pre-fill user data from database/session
+  const currentUser = SketchAPI.getCurrentUser();
+  if (currentUser) {
+    if (currentUser.name) {
+      const parts = currentUser.name.trim().split(' ');
+      if (firstNameInput && !firstNameInput.value) firstNameInput.value = parts[0] || '';
+      if (lastNameInput && !lastNameInput.value) lastNameInput.value = parts.slice(1).join(' ') || '';
+    }
+    if (currentUser.email && emailInput && !emailInput.value) {
+      emailInput.value = currentUser.email;
+      emailInput.readOnly = true; // Email is tied to user account
+    }
+    if (currentUser.phone && phoneInput && !phoneInput.value) {
+      phoneInput.value = currentUser.phone.replace('+91', '').trim();
+    }
+  }
+
+  // Render Checkout Basket
+  const renderCheckoutBasket = () => {
+    const totals = SketchCart.getTotals();
+    const { items, count, subtotal, discount, coupon, tax, total } = totals;
+
+    if (items.length === 0) {
+      if (orderList) {
+        orderList.innerHTML = `
+          <li style="padding: 24px 0; text-align: center; color: var(--muted-2);">
+            Your basket is empty.<br><br>
+            <a href="menu.html" class="btn btn--primary btn--sm">Browse Menu</a>
+          </li>
+        `;
+      }
+      if (countBadge) countBadge.textContent = '0 Items';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Basket is Empty';
+      }
+      return;
     }
 
-    let subtotal = 0;
-    let totalQuantity = 0;
+    if (countBadge) countBadge.textContent = `${count} ${count === 1 ? 'Item' : 'Items'}`;
 
-    cart.forEach(item => {
+    if (orderList) {
+      orderList.innerHTML = items
+        .map(
+          (item) => `
+        <li class="order-item">
+          <img src="${item.image || 'images/thumb-1.jpg'}" alt="${item.name}" width="52" height="52" style="object-fit: cover; border-radius: 6px;">
+          <div>
+            <div class="order-item__row">
+              <span>${item.name}</span>
+              <span>&#8377;${(item.price * item.quantity).toFixed(2)}</span>
+            </div>
+            <p>Qty: ${item.quantity} &bull; &#8377;${item.price.toFixed(2)} each</p>
+          </div>
+        </li>
+      `
+        )
+        .join('');
 
-        const itemTotal = item.price * item.quantity;
+      let summaryRows = `
+        <li style="display: flex; justify-content: space-between; padding: 10px 0 6px; font-size: 13.5px; color: #736259; border-top: 1px solid #e2ddd5;">
+          <span>Subtotal</span>
+          <span>&#8377;${subtotal.toFixed(2)}</span>
+        </li>
+      `;
 
-        subtotal += itemTotal;
-        totalQuantity += item.quantity;
+      if (coupon && discount > 0) {
+        summaryRows += `
+          <li style="display: flex; justify-content: space-between; padding: 4px 0; font-size: 13.5px; color: #4caf50; font-weight: 600;">
+            <span>Discount (${coupon.code})</span>
+            <span>-&#8377;${discount.toFixed(2)}</span>
+          </li>
+        `;
+      }
 
-        const li = document.createElement("li");
-        li.className = "order-item";
+      summaryRows += `
+        <li style="display: flex; justify-content: space-between; padding: 4px 0; font-size: 13.5px; color: #736259;">
+          <span>GST (5%)</span>
+          <span>&#8377;${tax.toFixed(2)}</span>
+        </li>
+        <li style="display: flex; justify-content: space-between; padding: 10px 0; font-size: 16px; font-weight: 700; color: var(--accent-dark); border-top: 1px dashed #d8c2b6; margin-top: 6px;">
+          <span>Order Total</span>
+          <span>&#8377;${total.toFixed(2)}</span>
+        </li>
+      `;
 
-        const details = document.createElement("div");
-
-        const row = document.createElement("div");
-        row.className = "order-item__row";
-
-        const name = document.createElement("span");
-        name.textContent = item.name;
-
-        const price = document.createElement("span");
-        price.textContent = `₹${itemTotal.toFixed(2)}`;
-
-        const description = document.createElement("p");
-        description.textContent =
-            `Qty: ${item.quantity} • ₹${item.price} each`;
-
-        row.append(name, price);
-        details.append(row, description);
-        li.appendChild(details);
-
-        checkoutItems.appendChild(li);
-    });
-
-    const gst = subtotal * 0.05;
-    const total = subtotal + gst;
-
-    checkoutCount.textContent = `${totalQuantity} Items`;
-    subtotalElement.textContent = `₹${subtotal.toFixed(2)}`;
-    gstElement.textContent = `₹${gst.toFixed(2)}`;
-    totalElement.textContent = `₹${total.toFixed(2)}`;
-
-    placeOrderBtn.textContent =
-        `Place Order — ₹${total.toFixed(2)}`;
-
-    updateCartCount();
-}
-
-function updateCartCount() {
-    const count = cart.reduce(
-        (sum, item) => sum + item.quantity, 0
-    );
-
-    document.querySelectorAll(".cart-pill__count").forEach(element => {
-        element.textContent = count;
-    });
-}
-
-// Handle checkout form submission
-
-document.getElementById("checkoutForm").addEventListener(
-    "submit",
-    async function(event) {
-
-        event.preventDefault();
-
-        if (cart.length === 0) {
-            alert("Your cart is empty!");
-            return;
-        }
-
-        const firstName = document.getElementById("fn").value.trim();
-        const lastName = document.getElementById("ln").value.trim();
-        const email = document.getElementById("ce").value.trim();
-        const phone = document.getElementById("ph").value.trim();
-
-        const pickupTime = document.querySelector(
-            'input[name="pickup"]:checked'
-        ).value;
-
-        const subtotal = cart.reduce(
-            (sum, item) => sum + item.price * item.quantity, 0
-        );
-
-        const gst = subtotal * 0.05;
-        const total = subtotal + gst;
-
-        const orderData = {
-            name: `${firstName} ${lastName}`,
-            email: email,
-            phone: phone,
-            address: "BML Munjal University",
-            pickupTime: pickupTime,
-            items: cart,
-            subtotal: subtotal,
-            gst: gst,
-            total: total
-        };
-
-        placeOrderBtn.disabled = true;
-        placeOrderBtn.textContent = "Placing Order...";
-
-        try {
-
-            const response = await fetch("/api/orders", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(orderData)
-            });
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Order failed.");
-            }
-
-            localStorage.setItem("lastOrder", JSON.stringify(orderData));
-
-localStorage.removeItem("cart");
-
-window.location.href = "order-confirmed.html";
-
-        } catch (error) {
-
-            const message = document.getElementById("checkoutMessage");
-
-            message.textContent = error.message;
-            message.style.color = "red";
-
-            placeOrderBtn.disabled = false;
-            displayCheckout();
-
-            console.error(error);
-        }
+      orderList.innerHTML += summaryRows;
     }
-);
-// Update selected pickup time styling
-const pickupOptions = document.querySelectorAll(".pill");
 
-pickupOptions.forEach(option => {
-    option.addEventListener("change", function() {
-        pickupOptions.forEach(pill => {
-            pill.classList.remove("is-selected");
-        });
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = `Place Order — &#8377;${total.toFixed(2)}`;
+    }
+  };
 
-        this.classList.add("is-selected");
-    });
+  renderCheckoutBasket();
+
+  // Handle Form Submission -> Direct Order Placement
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const totals = SketchCart.getTotals();
+    if (totals.items.length === 0) {
+      SketchUI.showToast('Your basket is empty. Please add items before placing order.', 'error');
+      return;
+    }
+
+    const firstName = firstNameInput ? firstNameInput.value.trim() : '';
+    const lastName = lastNameInput ? lastNameInput.value.trim() : '';
+    const email = emailInput ? emailInput.value.trim() : '';
+    const phone = phoneInput ? phoneInput.value.trim() : '';
+
+    if (!firstName || !lastName) {
+      SketchUI.showToast('Please enter your first and last name.', 'error');
+      if (!firstName && firstNameInput) firstNameInput.focus();
+      else if (lastNameInput) lastNameInput.focus();
+      return;
+    }
+
+    const emailRegex = /^\S+@\S+\.\S+$/;
+    if (!email || !emailRegex.test(email)) {
+      SketchUI.showToast('Please enter a valid email address.', 'error');
+      if (emailInput) emailInput.focus();
+      return;
+    }
+
+    if (!phone || phone.length < 8) {
+      SketchUI.showToast('Please enter a valid mobile number for order updates.', 'error');
+      if (phoneInput) phoneInput.focus();
+      return;
+    }
+
+    const originalBtnText = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = 'Placing Your Order...';
+
+    const orderPayload = {
+      customer: {
+        name: `${firstName} ${lastName}`.trim(),
+        email,
+        phone,
+      },
+      items: totals.items,
+      couponCode: totals.coupon ? totals.coupon.code : '',
+    };
+
+    try {
+      const res = await SketchAPI.createOrder(orderPayload);
+
+      if (res.success && res.data) {
+        SketchUI.showToast(`Order #${res.data.orderNumber} placed successfully!`, 'success');
+        sessionStorage.setItem('sketch_last_order', JSON.stringify(res.data));
+        SketchCart.clearCart();
+        setTimeout(() => {
+          window.location.href = `order-confirmed.html?order=${res.data.orderNumber}`;
+        }, 500);
+      } else {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = originalBtnText;
+        SketchUI.showToast(res.message || 'Failed to place order. Please try again.', 'error');
+      }
+    } catch (err) {
+      console.error('Checkout error:', err);
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = originalBtnText;
+      SketchUI.showToast('An unexpected error occurred while placing order.', 'error');
+    }
+  });
 });
-displayCheckout();

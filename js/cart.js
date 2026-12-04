@@ -1,115 +1,168 @@
-let cart = JSON.parse(localStorage.getItem("cart")) || [];
+/**
+ * Sketch Cafe - Shared Cart State Manager
+ */
 
-const cartItems = document.getElementById("cartItems");
-const emptyCart = document.getElementById("emptyCart");
-const subtotalElement = document.getElementById("cartSubtotal");
+const DEFAULT_CART_ITEMS = [
+  {
+    name: 'Paneer Paratha',
+    price: 52.0,
+    quantity: 2,
+    icon: '🥞',
+    image: 'images/thumb-1.jpg',
+    description: 'Spiced cottage cheese filling • Curd & pickle',
+  },
+  {
+    name: 'Masala Dosa',
+    price: 63.0,
+    quantity: 1,
+    icon: '🥟',
+    image: 'images/thumb-2.jpg',
+    description: 'Crispy rice crepe • Potato masala • Chutneys',
+  },
+  {
+    name: 'Idli Sambhar (2 pcs)',
+    price: 47.0,
+    quantity: 1,
+    icon: '⚪',
+    image: 'images/thumb-3.jpg',
+    description: 'Steamed rice cakes • Aromatic lentil stew',
+  },
+];
 
-function saveCart() {
-    localStorage.setItem("cart", JSON.stringify(cart));
-}
+const CartManager = {
+  CART_KEY: 'sketch_cart_items',
+  COUPON_KEY: 'sketch_applied_coupon',
 
-function updateCartCount() {
-    const totalItems = cart.reduce(
-        (sum, item) => sum + item.quantity, 0
-    );
+  getCart() {
+    const stored = localStorage.getItem(this.CART_KEY);
+    if (!stored) {
+      // Initialize with default items so existing cart/checkout match design
+      this.saveCart(DEFAULT_CART_ITEMS);
+      return [...DEFAULT_CART_ITEMS];
+    }
+    try {
+      return JSON.parse(stored);
+    } catch (e) {
+      return [...DEFAULT_CART_ITEMS];
+    }
+  },
 
-    document.querySelectorAll(".cart-pill__count").forEach(element => {
-        element.textContent = totalItems;
-    });
-}
+  saveCart(items) {
+    localStorage.setItem(this.CART_KEY, JSON.stringify(items));
+    this.updateHeaderCartBadge();
+    window.dispatchEvent(new CustomEvent('sketch:cart-updated', { detail: { items } }));
+  },
 
-function displayCart() {
-    cartItems.innerHTML = "";
+  addToCart(item) {
+    const cart = this.getCart();
+    const existingIndex = cart.findIndex((i) => i.name.toLowerCase() === item.name.toLowerCase());
 
-    if (cart.length === 0) {
-        emptyCart.style.display = "block";
+    if (existingIndex > -1) {
+      cart[existingIndex].quantity += item.quantity || 1;
     } else {
-        emptyCart.style.display = "none";
+      cart.push({
+        name: item.name,
+        price: parseFloat(item.price),
+        quantity: item.quantity || 1,
+        icon: item.icon || '☕',
+        image: item.image || 'images/thumb-1.jpg',
+        description: item.description || '',
+      });
     }
 
+    this.saveCart(cart);
+    return cart;
+  },
+
+  removeFromCart(itemName) {
+    let cart = this.getCart();
+    cart = cart.filter((i) => i.name.toLowerCase() !== itemName.toLowerCase());
+    this.saveCart(cart);
+    return cart;
+  },
+
+  updateQuantity(itemName, delta) {
+    let cart = this.getCart();
+    const item = cart.find((i) => i.name.toLowerCase() === itemName.toLowerCase());
+
+    if (item) {
+      item.quantity += delta;
+      if (item.quantity <= 0) {
+        cart = cart.filter((i) => i.name.toLowerCase() !== itemName.toLowerCase());
+      }
+      this.saveCart(cart);
+    }
+    return cart;
+  },
+
+  clearCart() {
+    localStorage.removeItem(this.CART_KEY);
+    localStorage.removeItem(this.COUPON_KEY);
+    this.saveCart([]);
+  },
+
+  getCoupon() {
+    try {
+      return JSON.parse(localStorage.getItem(this.COUPON_KEY));
+    } catch (e) {
+      return null;
+    }
+  },
+
+  setCoupon(coupon) {
+    if (coupon) {
+      localStorage.setItem(this.COUPON_KEY, JSON.stringify(coupon));
+    } else {
+      localStorage.removeItem(this.COUPON_KEY);
+    }
+    this.updateHeaderCartBadge();
+  },
+
+  getTotals() {
+    const items = this.getCart();
     let subtotal = 0;
+    let count = 0;
 
-    cart.forEach((item, index) => {
-        const itemTotal = item.price * item.quantity;
-        subtotal += itemTotal;
-
-        const article = document.createElement("article");
-        article.className = "cart-item";
-
-        const info = document.createElement("div");
-        info.className = "cart-item__info";
-
-        const name = document.createElement("h2");
-        name.textContent = item.name;
-
-        info.appendChild(name);
-
-        const controls = document.createElement("div");
-        controls.className = "cart-item__controls";
-
-        const quantity = document.createElement("div");
-        quantity.className = "qty";
-
-        const decrease = document.createElement("button");
-        decrease.className = "qty__btn";
-        decrease.textContent = "−";
-        decrease.type = "button";
-        decrease.setAttribute("aria-label", "Decrease quantity");
-
-        const quantityValue = document.createElement("span");
-        quantityValue.className = "qty__value";
-        quantityValue.textContent = item.quantity;
-
-        const increase = document.createElement("button");
-        increase.className = "qty__btn";
-        increase.textContent = "+";
-        increase.type = "button";
-        increase.setAttribute("aria-label", "Increase quantity");
-
-        decrease.addEventListener("click", () => {
-            if (item.quantity > 1) {
-                item.quantity--;
-            } else {
-                cart.splice(index, 1);
-            }
-
-            saveCart();
-            displayCart();
-        });
-
-        increase.addEventListener("click", () => {
-            item.quantity++;
-            saveCart();
-            displayCart();
-        });
-
-        quantity.append(decrease, quantityValue, increase);
-
-        const total = document.createElement("span");
-        total.className = "cart-item__total";
-        total.textContent = `₹${itemTotal.toFixed(2)}`;
-
-        const remove = document.createElement("button");
-        remove.className = "cart-item__remove";
-        remove.textContent = "×";
-        remove.type = "button";
-        remove.setAttribute("aria-label", "Remove item");
-
-        remove.addEventListener("click", () => {
-            cart.splice(index, 1);
-            saveCart();
-            displayCart();
-        });
-
-        controls.append(quantity, total, remove);
-        article.append(info, controls);
-
-        cartItems.appendChild(article);
+    items.forEach((item) => {
+      subtotal += item.price * item.quantity;
+      count += item.quantity;
     });
 
-    subtotalElement.textContent = `₹${subtotal.toFixed(2)}`;
+    const coupon = this.getCoupon();
+    let discount = 0;
+    if (coupon && coupon.discountPercent) {
+      discount = Math.round((subtotal * (coupon.discountPercent / 100)) * 100) / 100;
+    }
 
-    updateCartCount();
+    const discountedSubtotal = Math.max(0, subtotal - discount);
+    const tax = Math.round((discountedSubtotal * 0.05) * 100) / 100; // 5% GST
+    const total = Math.round((discountedSubtotal + tax) * 100) / 100;
+
+    return {
+      subtotal: Math.round(subtotal * 100) / 100,
+      discount,
+      coupon,
+      tax,
+      total,
+      count,
+      items,
+    };
+  },
+
+  updateHeaderCartBadge() {
+    const { count } = this.getTotals();
+    // Update badge in shared header (.cart-pill__count)
+    document.querySelectorAll('.cart-pill__count, .cart-count-badge').forEach((el) => {
+      el.textContent = count;
+    });
+  },
+};
+
+// Initialize badges on load
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    CartManager.updateHeaderCartBadge();
+  });
 }
 
-displayCart();
+window.SketchCart = CartManager;
