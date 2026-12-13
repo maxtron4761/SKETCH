@@ -5,7 +5,7 @@ HTML/CSS/JS frontend and two small Node backends.
 
 | Part | What it is |
 | --- | --- |
-| Repo root | Static site: 12 pages, shared CSS, images |
+| Repo root | Static site: 13 pages, shared CSS, images |
 | `server.js` | Simple Express 5 server on port 3000. Saves form posts to JSON files |
 | `backend/` | Full Express 4 API with JWT auth and MongoDB Atlas, or JSON storage |
 
@@ -15,8 +15,9 @@ HTML/CSS/JS frontend and two small Node backends.
 `order-confirmed.html`, `login.html`, `profile.html`, `orders.html`, `reserve.html`,
 `contact.html`, `manage.html` (data manager) and `welcome.html` (splash).
 
-The pages call the API through `js/api.js`. `js/cart.js` keeps the cart in the
-browser and `js/ui.js` holds shared UI helpers.
+The pages call the API through `js/api.js`. Each page has its own script in
+`js/`, for example `menu.js`, `cart.js` and `reserve.js`. `js/cart.js` keeps the
+cart in the browser and `js/ui.js` holds shared UI helpers.
 
 ## Run the static site with `server.js`
 
